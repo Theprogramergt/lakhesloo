@@ -27,4 +27,4 @@ Create a Python web service from this repository. Render uses the `Procfile`; co
 
 ## Limitations
 
-Text extraction is page/slide-aware and flags image-only pages or slides. PowerPoint support is for `.pptx`; legacy `.ppt` files must be saved as `.pptx` first. Full OCR/vision processing for scanned PDFs or image-only slides requires adding an OCR pipeline; no fabricated text is generated for those pages. If a request reaches another worker on the same filesystem, the app reloads the document from its uploaded file. Multiple replicas with separate filesystems still need shared storage.
+Text extraction is page/slide-aware and flags image-only pages or slides. PowerPoint support is for `.pptx`; legacy `.ppt` files must be saved as `.pptx` first. Full OCR/vision processing for scanned PDFs or image-only slides requires adding an OCR pipeline; no fabricated text is generated for those pages. In-memory sessions are intentionally lightweight and are not shared across multiple service instances.

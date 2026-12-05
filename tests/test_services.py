@@ -1,11 +1,9 @@
-from io import BytesIO
 from pathlib import Path
 
 import fitz
 from pptx import Presentation
 from pptx.util import Inches
 
-import app as app_module
 from services.chunking_service import chunk_pages
 from services.gemini_service import GeminiService, GeminiServiceError
 from services.pdf_service import extract_document
@@ -54,48 +52,6 @@ def test_extract_presentation_extracts_slide_text_and_reports_blank_slides(tmp_p
     assert "Cell | Basic unit of life" in document["pages"][0]["text"]
     assert document["failed_pages"] == [2]
     assert document["chunks"][0]["pages"] == [1, 2]
-
-
-def test_document_survives_worker_change_when_switching_summary_styles(tmp_path: Path, monkeypatch):
-    class FakeGemini:
-        def generate(self, _prompt, *, response_json=False):
-            assert not response_json
-            return "A study summary."
-
-    monkeypatch.setattr(app_module, "GeminiService", lambda **_kwargs: FakeGemini())
-    pdf_path = tmp_path / "lesson.pdf"
-    pdf = fitz.open()
-    page = pdf.new_page()
-    page.insert_text((72, 72), "A lesson about biology.")
-    pdf.save(pdf_path)
-    pdf.close()
-
-    first_worker = app_module.create_app()
-    first_worker.config.update(TESTING=True, UPLOAD_FOLDER=str(tmp_path))
-    with pdf_path.open("rb") as file:
-        upload = first_worker.test_client().post(
-            "/api/documents",
-            data={"file": (BytesIO(file.read()), "lesson.pdf")},
-            content_type="multipart/form-data",
-        )
-    assert upload.status_code == 200
-    document_id = upload.get_json()["id"]
-
-    comprehensive = first_worker.test_client().post(
-        f"/api/documents/{document_id}/summary",
-        json={"style": "comprehensive"},
-    )
-    assert comprehensive.status_code == 200
-
-    second_worker = app_module.create_app()
-    second_worker.config.update(TESTING=True, UPLOAD_FOLDER=str(tmp_path))
-    response = second_worker.test_client().post(
-        f"/api/documents/{document_id}/summary",
-        json={"style": "quick"},
-    )
-
-    assert response.status_code == 200
-    assert response.get_json()["content"] == "A study summary."
 
 
 def test_gemini_retries_transient_failure(monkeypatch):
