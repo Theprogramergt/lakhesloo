@@ -80,10 +80,31 @@ def create_app() -> Flask:
         )
 
     def get_document(document_id: str) -> dict:
-        document = documents.get(document_id)
-        if document is None:
-            raise KeyError("Document session not found.")
-        return document
+        with lock:
+            document = documents.get(document_id)
+        if document is not None:
+            return document
+
+        try:
+            if uuid.UUID(hex=document_id).hex != document_id:
+                raise ValueError
+        except ValueError as exc:
+            raise KeyError("Document session not found.") from exc
+
+        for extension in (".pdf", ".pptx"):
+            path = Path(app.config["UPLOAD_FOLDER"]) / f"{document_id}{extension}"
+            if not path.is_file():
+                continue
+            if extension == ".pdf":
+                document = extract_document(path, path.name, app.config["MAX_PAGES"])
+            else:
+                document = extract_presentation(path, path.name, app.config["MAX_PAGES"])
+            document.update({"id": document_id, "path": str(path), "chat_history": []})
+            with lock:
+                document = documents.setdefault(document_id, document)
+            return document
+
+        raise KeyError("Document session not found.")
 
     @app.post("/api/documents/<document_id>/summary")
     def summary(document_id: str):
