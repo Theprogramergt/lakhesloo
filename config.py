@@ -11,4 +11,5 @@ class Config:
     MAX_PAGES = int(os.getenv("MAX_PAGES", "500"))
     UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", str(BASE_DIR / "uploads"))
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+    GEMINI_API_KEYS = os.getenv("GEMINI_API_KEYS", "")
     GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")

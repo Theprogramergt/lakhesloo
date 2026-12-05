@@ -1,5 +1,6 @@
 const $ = (s) => document.querySelector(s);
 let documentId = null;
+let documentUnit = 'pages';
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 const renderText = (value) => escapeHtml(value).replace(/\n/g, '<br>');
 async function api(url, options) {
@@ -21,8 +22,8 @@ $('#upload-form').onsubmit = async (e) => {
     const form = new FormData(); form.append('file', file);
     const response = await fetch('/api/documents', {method:'POST', body:form}); const data = await response.json();
     if (!response.ok) throw new Error(data.error);
-    documentId = data.id; $('#document-name').textContent = data.filename;
-    $('#document-meta').textContent = `${data.page_count} pages · ${data.extracted_pages} text pages`;
+    documentId = data.id; documentUnit = data.unit_label || 'pages'; $('#document-name').textContent = data.filename;
+    $('#document-meta').textContent = `${data.page_count} ${documentUnit} · ${data.extracted_pages} with text`;
     $('#landing').classList.add('hidden'); $('#workspace').classList.remove('hidden');
     if (data.warnings.length) $('#summary-result').innerHTML = `<p class="status">${escapeHtml(data.warnings.join(' '))}</p>`;
   } catch (error) { $('#upload-status').textContent = error.message; }
@@ -118,8 +119,8 @@ $('#generate-quiz').onclick = async () => {
   catch (error) { $('#quiz-result').textContent = error.message; }
 };
 function renderQuiz(questions) {
-  $('#quiz-result').className = 'result'; $('#quiz-result').innerHTML = questions.map((q,i) => `<div class="question"><strong>${i+1}. ${formatAiText(q.question)}</strong>${q.options.map((o,j)=>`<label><input type="radio" name="q${i}" value="${j}"> ${formatAiText(o)}</label>`).join('')}<small class="explanation hidden" data-answer="${q.answer}">Answer: ${formatAiText(q.explanation)}</small></div>`).join('') + '<button id="submit-quiz" class="primary">Check answers</button>';
+  $('#quiz-result').className = 'result'; $('#quiz-result').innerHTML = questions.map((q,i) => `<div class="question"><strong>${i+1}.</strong><div class="question-prompt">${formatAiText(q.question)}</div>${q.options.map((o,j)=>`<label><input type="radio" name="q${i}" value="${j}"> <span>${renderInline(o)}</span></label>`).join('')}<small class="explanation hidden">Answer: ${formatAiText(q.explanation)}</small></div>`).join('') + '<button id="submit-quiz" class="primary">Check answers</button>';
   typesetMath();
   $('#submit-quiz').onclick = () => {let score=0; questions.forEach((q,i)=>{const picked=document.querySelector(`input[name="q${i}"]:checked`);const note=document.querySelectorAll('.explanation')[i];note.classList.remove('hidden');if(picked && Number(picked.value)===q.answer) score++;});$('#submit-quiz').textContent=`Score: ${score}/${questions.length}`;typesetMath();};
 }
-$('#chat-form').onsubmit = async (e) => {e.preventDefault();const input=$('#chat-input'), question=input.value.trim();if(!question)return;$('#chat-messages').insertAdjacentHTML('beforeend',`<div class="message user">${escapeHtml(question)}</div>`);input.value='';const pending=document.createElement('div');pending.className='message assistant';pending.textContent='Thinking…';$('#chat-messages').append(pending);try{const data=await api(`/api/documents/${documentId}/chat`,{method:'POST',body:JSON.stringify({question})});pending.innerHTML=`${formatAiText(data.answer)}<br><small>Pages: ${data.pages.join(', ')||'not specified'}</small>`;typesetMath();}catch(error){pending.textContent=error.message;}pending.scrollIntoView();};
+$('#chat-form').onsubmit = async (e) => {e.preventDefault();const input=$('#chat-input'), question=input.value.trim();if(!question)return;$('#chat-messages').insertAdjacentHTML('beforeend',`<div class="message user">${escapeHtml(question)}</div>`);input.value='';const pending=document.createElement('div');pending.className='message assistant';pending.textContent='Thinking…';$('#chat-messages').append(pending);try{const data=await api(`/api/documents/${documentId}/chat`,{method:'POST',body:JSON.stringify({question})});pending.innerHTML=`${formatAiText(data.answer)}<br><small>${documentUnit === 'slides' ? 'Slides' : 'Pages'}: ${data.pages.join(', ')||'not specified'}</small>`;typesetMath();}catch(error){pending.textContent=error.message;}pending.scrollIntoView();};

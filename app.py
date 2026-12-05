@@ -16,6 +16,7 @@ from config import Config
 from services.chat_service import answer_question
 from services.gemini_service import GeminiService, GeminiServiceError
 from services.pdf_service import extract_document
+from services.powerpoint_service import extract_presentation
 from services.quiz_service import generate_quiz
 from services.summary_service import generate_summary
 
@@ -29,12 +30,13 @@ def create_app() -> Flask:
     lock = threading.Lock()
     gemini = GeminiService(
         api_key=app.config["GEMINI_API_KEY"],
+        api_keys=app.config["GEMINI_API_KEYS"],
         model=app.config["GEMINI_MODEL"],
     )
 
     @app.errorhandler(413)
     def request_too_large(_error):
-        return jsonify(error="The PDF exceeds the configured size limit."), 413
+        return jsonify(error="The uploaded file exceeds the configured size limit."), 413
 
     @app.get("/")
     def index():
@@ -44,19 +46,23 @@ def create_app() -> Flask:
     def upload_document():
         uploaded = request.files.get("file")
         if not uploaded or not uploaded.filename:
-            return jsonify(error="Choose a PDF file to upload."), 400
-        if not uploaded.filename.lower().endswith(".pdf"):
-            return jsonify(error="Only PDF files are supported."), 400
+            return jsonify(error="Choose a PDF or PowerPoint (.pptx) file to upload."), 400
+        filename = secure_filename(uploaded.filename)
+        extension = Path(filename).suffix.lower()
+        if extension not in {".pdf", ".pptx"}:
+            return jsonify(error="Only PDF and PowerPoint (.pptx) files are supported."), 400
 
         document_id = uuid.uuid4().hex
-        filename = secure_filename(uploaded.filename)
-        path = Path(app.config["UPLOAD_FOLDER"]) / f"{document_id}.pdf"
+        path = Path(app.config["UPLOAD_FOLDER"]) / f"{document_id}{extension}"
         uploaded.save(path)
         if path.stat().st_size > app.config["MAX_CONTENT_LENGTH"]:
             path.unlink(missing_ok=True)
-            return jsonify(error="The PDF exceeds the configured size limit."), 413
+            return jsonify(error="The uploaded file exceeds the configured size limit."), 413
         try:
-            document = extract_document(path, filename, app.config["MAX_PAGES"])
+            if extension == ".pdf":
+                document = extract_document(path, filename, app.config["MAX_PAGES"])
+            else:
+                document = extract_presentation(path, filename, app.config["MAX_PAGES"])
         except ValueError as exc:
             path.unlink(missing_ok=True)
             return jsonify(error=str(exc)), 422
@@ -68,6 +74,7 @@ def create_app() -> Flask:
             filename=filename,
             page_count=document["page_count"],
             extracted_pages=document["extracted_pages"],
+            unit_label="slides" if document["source_type"] == "powerpoint" else "pages",
             failed_pages=document["failed_pages"],
             warnings=document["warnings"],
         )

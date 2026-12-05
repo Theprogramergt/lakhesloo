@@ -35,6 +35,8 @@ def extract_document(path: Path, filename: str, max_pages: int) -> dict:
         )
     return {
         "filename": filename,
+        "source_type": "pdf",
+        "source_unit": "page",
         "page_count": pdf.page_count,
         "extracted_pages": pdf.page_count - len(failed_pages),
         "failed_pages": failed_pages,

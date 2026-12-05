@@ -18,13 +18,14 @@ def _relevant_chunks(document: dict, question: str, limit: int = 4) -> list[dict
 def answer_question(document: dict, question: str, gemini: GeminiService) -> dict:
     chunks = _relevant_chunks(document, question)
     history = document["chat_history"][-6:]
-    prompt = f"""Answer the student's question using only the supplied PDF excerpts.
-If the answer is not present, say so clearly. Cite page numbers when possible.
+    source_unit = document.get("source_unit", "page")
+    prompt = f"""Answer the student's question using only the supplied course material excerpts.
+If the answer is not present, say so clearly. Cite {source_unit} numbers when possible.
 Give step-by-step mathematical reasoning. Put every mathematical expression in
 LaTeX using \\(...\\) for inline math or \\[...\\] for display math. Never return
 bare LaTeX commands or dollar-sign math delimiters.
 Conversation history: {history}
 Question: {question}
-PDF excerpts:
+Course material excerpts:
 {chr(10).join(chunk['text'] for chunk in chunks)}"""
     return {"answer": gemini.generate(prompt), "pages": sorted({p for c in chunks for p in c["pages"]})}
