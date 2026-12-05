@@ -9,6 +9,7 @@ from services.gemini_service import GeminiService, GeminiServiceError
 from services.pdf_service import extract_document
 from services.powerpoint_service import extract_presentation
 from services.quiz_service import MAX_SOURCE_CHARS, generate_quiz
+from services.summary_service import generate_summary
 
 
 def test_chunk_pages_preserves_page_numbers():
@@ -200,3 +201,29 @@ def test_generate_quiz_bounds_long_document_context():
     assert len(source) <= MAX_SOURCE_CHARS + 1000
     assert "Source pages [1]" in source
     assert "Source pages [29]" in source
+
+
+def test_summary_prompts_request_subject_neutral_clean_formatting():
+    class FakeGemini:
+        prompts = []
+
+        def generate(self, prompt, *, response_json=False):
+            assert not response_json
+            self.prompts.append(prompt)
+            return "A concise course summary."
+
+    gemini = FakeGemini()
+    document = {
+        "chunks": [{"pages": [1], "text": "Course content about GitHub Actions and workflows."}],
+        "page_count": 1,
+        "warnings": [],
+    }
+
+    result = generate_summary(document, "quick", gemini)
+
+    assert result["content"] == "A concise course summary."
+    assert len(gemini.prompts) == 2
+    for prompt in gemini.prompts:
+        assert "clean, study-ready Markdown for any subject and any language" in prompt
+        assert "inline code for literal commands, identifiers, API names, and code" in prompt
+        assert "Escape literal ampersands in LaTeX as" in prompt

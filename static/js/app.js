@@ -40,24 +40,67 @@ async function loadSummary(style) {
 }
 function formatAiText(text) {
   const lines = String(text).replace(/\r/g, '').split('\n');
-  return lines.map((line) => {
-    const clean = line.replace(/^\s*[-*_]{3,}\s*$/, '').trim();
-    if (!clean) return '';
-    const heading = clean.match(/^#{1,6}\s+(.+)$/);
-    if (heading) {
-      const level = Math.min(heading[0].match(/^#+/)[0].length, 4);
-      return `<h${level}>${renderInline(heading[1])}</h${level}>`;
+  const blocks = [];
+  let paragraph = [];
+  let list = [];
+  let listType = '';
+  const flushParagraph = () => {
+    if (paragraph.length) {
+      blocks.push(`<p>${renderInline(paragraph.join(' '))}</p>`);
+      paragraph = [];
     }
-    const bullet = clean.match(/^(?:[-*+]|\d+\.)\s+(.+)$/);
-    if (bullet) return `<li>${renderInline(bullet[1])}</li>`;
-    return `<p>${renderInline(clean)}</p>`;
-  }).join('');
+  };
+  const flushList = () => {
+    if (list.length) {
+      const tag = listType === 'ordered' ? 'ol' : 'ul';
+      blocks.push(`<${tag}>${list.map((item) => `<li>${renderInline(item)}</li>`).join('')}</${tag}>`);
+      list = [];
+      listType = '';
+    }
+  };
+
+  for (const rawLine of lines) {
+    const clean = rawLine.replace(/^\s*[-*_]{3,}\s*$/, '').trim();
+    if (!clean) {
+      flushParagraph();
+      flushList();
+      continue;
+    }
+    const heading = clean.match(/^(#{1,6})\s+(.+)$/);
+    if (heading) {
+      flushParagraph();
+      flushList();
+      const level = Math.min(heading[1].length, 4);
+      blocks.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
+      continue;
+    }
+    const ordered = clean.match(/^(?:\d+[.)])\s+(.+)$/);
+    const unordered = clean.match(/^(?:[-*+]|\u2022|\u25cf|\u25aa|\u25ab|\u25e6|\u2043)\s+(.+)$/);
+    if (ordered || unordered) {
+      flushParagraph();
+      const type = ordered ? 'ordered' : 'unordered';
+      if (list.length && type !== listType) flushList();
+      listType = type;
+      list.push((ordered || unordered)[1]);
+      continue;
+    }
+    flushList();
+    paragraph.push(clean);
+  }
+  flushParagraph();
+  flushList();
+  return blocks.join('');
 }
 function renderInline(text) {
-  const formulas = [];
-  let source = normalizeMathDelimiters(String(text));
+  const inlineParts = [];
+  const codeParts = [];
+  let source = String(text).replace(/`([^`\n]+)`/g, (_match, code) => {
+    codeParts.push(`<code>${escapeHtml(code)}</code>`);
+    return `@@CODE_${codeParts.length - 1}@@`;
+  });
+  source = normalizeMathDelimiters(source);
   const trimmed = source.trim();
-  if (looksLikeBareFormula(trimmed)) {
+  if (looksLikeBareFormula(trimmed) && !trimmed.includes('@@CODE_')) {
     source = `\\(${trimmed}\\)`;
   }
   source = source.replace(
@@ -68,14 +111,35 @@ function renderInline(text) {
       } else if (formula.startsWith('$') && formula.endsWith('$')) {
         formula = `\\(${formula.slice(1, -1)}\\)`;
       }
-      formulas.push(formula);
-      return `@@FORMULA_${formulas.length - 1}@@`;
+      if (isCodeLikeMath(formula)) {
+        const code = formula
+          .replace(/^\\\(|\\\)$/g, '')
+          .replace(/^\\\[|\\\]$/g, '')
+          .replace(/\\_/g, '_')
+          .trim();
+        inlineParts.push(`<code>${escapeHtml(code)}</code>`);
+      } else {
+        inlineParts.push(normalizeMathAmpersands(formula));
+      }
+      return `@@INLINE_${inlineParts.length - 1}@@`;
     }
   );
   const cleaned = stripMarkdown(source)
     .replace(/^\*+\s*/, '')
     .replace(/\s+\*+$/, '');
-  return escapeHtml(cleaned).replace(/@@FORMULA_(\d+)@@/g, (_match, index) => formulas[index]);
+  return escapeHtml(cleaned)
+    .replace(/@@INLINE_(\d+)@@/g, (_match, index) => inlineParts[index])
+    .replace(/@@CODE_(\d+)@@/g, (_match, index) => codeParts[index]);
+}
+function isCodeLikeMath(formula) {
+  const body = formula.replace(/^\\\(|\\\)$/g, '').replace(/^\\\[|\\\]$/g, '').trim();
+  return /\\_[A-Za-z0-9]+/.test(body) && /[A-Za-z0-9_]+\(.*\)/.test(body);
+}
+function normalizeMathAmpersands(formula) {
+  if (/\\begin\{(?:aligned|align\*?|array|cases|matrix|[pbvBV]?matrix)\}/.test(formula)) {
+    return formula;
+  }
+  return formula.replace(/(?<!\\)&/g, '\\&');
 }
 function normalizeMathDelimiters(text) {
   let normalized = text;
@@ -106,7 +170,7 @@ function stripMarkdown(text) {
 }
 function typesetMath() {
   if (window.MathJax && typeof MathJax.typesetPromise === 'function') {
-    MathJax.typesetPromise();
+    MathJax.typesetPromise([$('#summary-result'), $('#quiz-result'), $('#chat-messages')].filter(Boolean));
   } else {
     window.setTimeout(typesetMath, 100);
   }
