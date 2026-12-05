@@ -44,6 +44,9 @@ function formatAiText(text) {
   let paragraph = [];
   let list = [];
   let listType = '';
+  let codeBlock = null;
+  let codeBlockLanguage = '';
+  let plainCode = [];
   const flushParagraph = () => {
     if (paragraph.length) {
       blocks.push(`<p>${renderInline(paragraph.join(' '))}</p>`);
@@ -58,18 +61,65 @@ function formatAiText(text) {
       listType = '';
     }
   };
+  const flushPlainCode = () => {
+    if (plainCode.length) {
+      blocks.push(renderCodeBlock(plainCode.join('\n')));
+      plainCode = [];
+    }
+  };
+  const flushCodeBlock = () => {
+    if (codeBlock !== null) {
+      blocks.push(renderCodeBlock(codeBlock.join('\n'), codeBlockLanguage));
+      codeBlock = null;
+      codeBlockLanguage = '';
+    }
+  };
 
   for (const rawLine of lines) {
     const clean = rawLine.replace(/^\s*[-*_]{3,}\s*$/, '').trim();
+    if (codeBlock !== null) {
+      if (/^```+\s*$/.test(clean)) {
+        flushCodeBlock();
+      } else {
+        codeBlock.push(rawLine);
+      }
+      continue;
+    }
+    const fence = clean.match(/^```(.*)$/);
+    if (fence) {
+      flushParagraph();
+      flushList();
+      flushPlainCode();
+      const opening = fence[1].trim();
+      const firstSpace = opening.search(/\s/);
+      const firstToken = firstSpace < 0 ? opening : opening.slice(0, firstSpace);
+      const languages = new Set(['bash', 'c', 'cpp', 'css', 'diff', 'go', 'html', 'java', 'javascript', 'json', 'powershell', 'python', 'r', 'rust', 'sh', 'shell', 'sql', 'text', 'typescript', 'yaml']);
+      if (languages.has(firstToken.toLowerCase())) {
+        codeBlockLanguage = firstToken.toLowerCase();
+        const remainder = firstSpace < 0 ? '' : opening.slice(firstSpace).trim();
+        codeBlock = remainder.endsWith('```')
+          ? [remainder.slice(0, -3).trimEnd()]
+          : remainder ? [remainder] : [];
+      } else {
+        codeBlockLanguage = '';
+        codeBlock = opening.endsWith('```')
+          ? [opening.slice(0, -3).trimEnd()]
+          : opening ? [opening] : [];
+      }
+      if (opening.endsWith('```')) flushCodeBlock();
+      continue;
+    }
     if (!clean) {
       flushParagraph();
       flushList();
+      flushPlainCode();
       continue;
     }
     const heading = clean.match(/^(#{1,6})\s+(.+)$/);
     if (heading) {
       flushParagraph();
       flushList();
+      flushPlainCode();
       const level = Math.min(heading[1].length, 4);
       blocks.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
       continue;
@@ -78,18 +128,38 @@ function formatAiText(text) {
     const unordered = clean.match(/^(?:[-*+]|\u2022|\u25cf|\u25aa|\u25ab|\u25e6|\u2043)\s+(.+)$/);
     if (ordered || unordered) {
       flushParagraph();
+      flushPlainCode();
       const type = ordered ? 'ordered' : 'unordered';
       if (list.length && type !== listType) flushList();
       listType = type;
       list.push((ordered || unordered)[1]);
       continue;
     }
+    if (looksLikeCodeLine(rawLine)) {
+      flushParagraph();
+      flushList();
+      plainCode.push(rawLine.trim());
+      continue;
+    }
+    flushPlainCode();
     flushList();
     paragraph.push(clean);
   }
   flushParagraph();
   flushList();
+  flushPlainCode();
+  flushCodeBlock();
   return blocks.join('');
+}
+function looksLikeCodeLine(line) {
+  const clean = line.trim();
+  return /^\s{4,}\S/.test(line)
+    || /^(?:>>>|(?:def|class|return|assert|import|from)\s)/.test(clean)
+    || /(?:monkeypatch\.|client\.post\(|TestClient\(|\b[A-Za-z_]\w*\s*=\s*[A-Za-z_]\w*\()/.test(clean);
+}
+function renderCodeBlock(code, language = '') {
+  const langClass = language ? ` class="language-${escapeHtml(language)}"` : '';
+  return `<pre><code${langClass}>${escapeHtml(code)}</code></pre>`;
 }
 function renderInline(text) {
   const inlineParts = [];
